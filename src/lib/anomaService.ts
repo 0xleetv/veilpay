@@ -12,6 +12,7 @@ import {
   attachNullifiers,
   getConsumedResources,
   getCreatedResources,
+  getOwnedCreatedResources,
   InsufficientResourcesError,
   type AppResource,
   type EncodedResource,
@@ -22,6 +23,7 @@ import {
 } from '@anomaorg/anoma-app-sdk';
 import {
   bigIntReplacer,
+  fromBase64,
   fromHex,
   normalizeHex,
   toHex,
@@ -57,6 +59,18 @@ export async function getTransferBuilder(verifyingKey: string): Promise<Transfer
 
 function camelToSnake(key: string): string {
   return key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`).replace(/^_/, '');
+}
+
+function armFieldToHex(val: string): string {
+  if (!val) return '0x0';
+  if (/^(0x)?[0-9a-fA-F]+$/.test(val) && val.length % 2 === 0) {
+    return `0x${normalizeHex(val)}`;
+  }
+  try {
+    return toHex(fromBase64(val));
+  } catch {
+    return val;
+  }
 }
 
 export function formatWireParameters(params: Parameters) {
@@ -502,10 +516,10 @@ export async function executeShieldMint(params: {
       recipient: 'Your Shielded Anoma Keyring',
       decryptedAmount: formattedAmt,
       shieldedNotes: [
-        { label: 'Resource Quantity', value: `${amount.toString()} raw (${formattedAmt})` },
-        { label: 'Label Ref (BSC USDC)', value: `0x${normalizeHex(createdEncoded.labelRef)}` },
-        { label: 'Value Ref (Owner Key)', value: `0x${normalizeHex(createdEncoded.valueRef)}` },
-        { label: 'Resource Nonce', value: `0x${normalizeHex(createdEncoded.nonce)}` },
+        { label: 'Resource Quantity', value: formattedAmt },
+        { label: 'Label Ref (BSC USDC)', value: armFieldToHex(createdEncoded.labelRef) },
+        { label: 'Value Ref (Owner Key)', value: armFieldToHex(createdEncoded.valueRef) },
+        { label: 'Resource Nonce', value: armFieldToHex(createdEncoded.nonce) },
       ],
     },
   };
@@ -592,23 +606,18 @@ export async function executeShieldedSend(params: {
   }
 
   // Compute remaining notes locally when running 0-fund ARM inspector
-  const consumedNonces = new Set(consumed.map((c) => normalizeHex(c.resource.nonce)));
-  const myEncPubHex = normalizeHex(toHex(keyring.encryptionKeyPair.publicKey));
-  const changeNotes: AppResource[] = created
-    .filter((c) => {
-      const recEnc = c.witnessData?.TokenTransferPersistent?.receiverEncryptionPublicKey;
-      return recEnc && normalizeHex(recEnc) === myEncPubHex;
-    })
-    .map((c) => ({
-      ...c.resource,
-      chainId: chain.chainId,
-      network: chain.network,
-      erc20TokenAddress: token.address,
-      forwarder: chain.forwarderAddress,
-    }));
+  const consumedNonces = new Set(consumed.map((c) => c.resource.nonce));
+  const ownedCreated = getOwnedCreatedResources(created, keyring.encryptionKeyPair.publicKey);
+  const changeNotes: AppResource[] = ownedCreated.map((c) => ({
+    ...c.resource,
+    chainId: chain.chainId,
+    network: chain.network,
+    erc20TokenAddress: token.address,
+    forwarder: chain.forwarderAddress,
+  }));
 
   const remainingNotes = [
-    ...availableResources.filter((r) => !consumedNonces.has(normalizeHex(r.nonce))),
+    ...availableResources.filter((r) => !consumedNonces.has(r.nonce)),
     ...changeNotes,
   ];
 
@@ -657,7 +666,7 @@ export async function executeShieldedSend(params: {
         },
         {
           label: 'Authority Signature',
-          value: authSig ? `0x${normalizeHex(authSig).slice(0, 28)}…` : 'Signed locally',
+          value: authSig ? armFieldToHex(authSig) : 'Signed locally',
         },
         {
           label: 'Resources Consumed / Created',
@@ -741,23 +750,18 @@ export async function executeUnshieldBurn(params: {
     mode = 'live';
   }
 
-  const consumedNonces = new Set(consumed.map((c) => normalizeHex(c.resource.nonce)));
-  const myEncPubHex = normalizeHex(toHex(keyring.encryptionKeyPair.publicKey));
-  const changeNotes: AppResource[] = created
-    .filter((c) => {
-      const recEnc = c.witnessData?.TokenTransferPersistent?.receiverEncryptionPublicKey;
-      return recEnc && normalizeHex(recEnc) === myEncPubHex;
-    })
-    .map((c) => ({
-      ...c.resource,
-      chainId: chain.chainId,
-      network: chain.network,
-      erc20TokenAddress: token.address,
-      forwarder: chain.forwarderAddress,
-    }));
+  const consumedNonces = new Set(consumed.map((c) => c.resource.nonce));
+  const ownedCreated = getOwnedCreatedResources(created, keyring.encryptionKeyPair.publicKey);
+  const changeNotes: AppResource[] = ownedCreated.map((c) => ({
+    ...c.resource,
+    chainId: chain.chainId,
+    network: chain.network,
+    erc20TokenAddress: token.address,
+    forwarder: chain.forwarderAddress,
+  }));
 
   const remainingNotes = [
-    ...availableResources.filter((r) => !consumedNonces.has(normalizeHex(r.nonce))),
+    ...availableResources.filter((r) => !consumedNonces.has(r.nonce)),
     ...changeNotes,
   ];
 

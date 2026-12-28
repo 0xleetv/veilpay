@@ -12,8 +12,8 @@ interface ProofPanelProps {
   evidenceByStep: Partial<Record<StepId, ProofEvidence>>;
 }
 
-function shortHex(val: string, head = 8, tail = 6): string {
-  if (!val || val.length <= head + tail + 3) return val;
+function shortHex(val: string, head = 10, tail = 6): string {
+  if (!val || val.includes(' ') || val.length <= head + tail + 3) return val;
   return `${val.slice(0, head)}…${val.slice(-tail)}`;
 }
 
